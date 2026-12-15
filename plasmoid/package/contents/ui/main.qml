@@ -143,6 +143,15 @@ PlasmoidItem {
     property bool compactPointerInside: false
     /** @brief Whether the pointer is over the visible fan or open card. */
     property bool fanPointerInside: false
+    /**
+     * @brief Re-alignments left for moves Plasma makes to the open dialog.
+     *
+     * Plasma can move the dialog back next to its visual parent after
+     * alignDialogToScreenEdge() ran. The budget lets the edge position win that
+     * exchange without ever turning it into an endless loop; it is refilled
+     * whenever the dialog is shown or resized.
+     */
+    property int dialogMoveRealignsLeft: 6
     readonly property var activeNotes: notes.filter(note => note.archived !== true)
     /** @brief Archived notes in newest-first order for the recovery sheet. */
     readonly property var archivedNotes: notes.filter(note => note.archived === true).slice().sort(function(first, second) {
@@ -229,6 +238,11 @@ PlasmoidItem {
      * Plasma's `Dock` surface keeps the compositor's transparent-popup
      * treatment. The compositor can relayout after activation, so placement
      * is repeated once its final size is known.
+     *
+     * `availableScreenRect` is relative to the applet's own screen, while the
+     * dialog's x/y are global desktop coordinates. The screen's global origin
+     * from `screenGeometry` is added so the dialog stays on the applet's
+     * screen in multi-monitor layouts where that screen does not start at 0,0.
      * @sideeffect Updates the visible dialog's global x or y coordinate.
      */
     function alignDialogToScreenEdge() {
@@ -236,13 +250,14 @@ PlasmoidItem {
             return
         }
         const usableScreen = root.availableScreenRect
+        const screenOrigin = root.screenGeometry
         if (root.stickEdge === "top" || root.stickEdge === "bottom") {
             noteDialog.y = LayoutContract.dialogEdgeAxisPosition(
-                usableScreen.y, usableScreen.height, noteDialog.height, root.stickEdge
+                screenOrigin.y + usableScreen.y, usableScreen.height, noteDialog.height, root.stickEdge
             )
         } else {
             noteDialog.x = LayoutContract.dialogEdgeAxisPosition(
-                usableScreen.x, usableScreen.width, noteDialog.width, root.stickEdge
+                screenOrigin.x + usableScreen.x, usableScreen.width, noteDialog.width, root.stickEdge
             )
         }
     }
@@ -252,6 +267,27 @@ PlasmoidItem {
         if (noteDialog.visible) {
             dialogEdgeAlignmentTimer.restart()
         }
+    }
+
+    /**
+     * @brief Re-applies edge alignment after something else moved the open dialog.
+     *
+     * Both Plasma's moves and this widget's own alignment emit position changes,
+     * so one exchange spends two of `dialogMoveRealignsLeft`. Once the dialog
+     * sits at the aligned position, re-alignment assigns the same value and no
+     * further change is emitted.
+     */
+    function realignAfterDialogMove() {
+        if (noteDialog.visible && dialogMoveRealignsLeft > 0) {
+            dialogMoveRealignsLeft -= 1
+            dialogEdgeAlignmentTimer.restart()
+        }
+    }
+
+    /** @brief Refills the move budget and aligns after a show or resize. */
+    function scheduleFreshDialogEdgeAlignment() {
+        dialogMoveRealignsLeft = 6
+        scheduleDialogEdgeAlignment()
     }
 
     /**
@@ -2128,15 +2164,17 @@ PlasmoidItem {
         color: Qt.rgba(0, 0, 0, 0)
         hideOnWindowDeactivate: LayoutContract.hidesDialogOnDeactivate(root.idleDisplayMode)
         visible: false
-        onWidthChanged: root.scheduleDialogEdgeAlignment()
-        onHeightChanged: root.scheduleDialogEdgeAlignment()
+        onWidthChanged: root.scheduleFreshDialogEdgeAlignment()
+        onHeightChanged: root.scheduleFreshDialogEdgeAlignment()
+        onXChanged: root.realignAfterDialogMove()
+        onYChanged: root.realignAfterDialogMove()
         onActiveChanged: {
             if (!active && root.keepSticksVisible && root.selectedId !== "") {
                 root.closeNoteCard()
             }
         }
         onVisibleChanged: {
-            root.scheduleDialogEdgeAlignment()
+            root.scheduleFreshDialogEdgeAlignment()
             if (!visible) {
                 root.selectedId = ""
                 root.selectedNote = null
