@@ -229,6 +229,11 @@ PlasmoidItem {
      * Plasma's `Dock` surface keeps the compositor's transparent-popup
      * treatment. The compositor can relayout after activation, so placement
      * is repeated once its final size is known.
+     *
+     * `availableScreenRect` is relative to the applet's own screen, while the
+     * dialog's x/y are global desktop coordinates. The screen's global origin
+     * from `screenGeometry` is added so the dialog stays on the applet's
+     * screen in multi-monitor layouts where that screen does not start at 0,0.
      * @sideeffect Updates the visible dialog's global x or y coordinate.
      */
     function alignDialogToScreenEdge() {
@@ -236,13 +241,14 @@ PlasmoidItem {
             return
         }
         const usableScreen = root.availableScreenRect
+        const screenOrigin = root.screenGeometry
         if (root.stickEdge === "top" || root.stickEdge === "bottom") {
             noteDialog.y = LayoutContract.dialogEdgeAxisPosition(
-                usableScreen.y, usableScreen.height, noteDialog.height, root.stickEdge
+                screenOrigin.y + usableScreen.y, usableScreen.height, noteDialog.height, root.stickEdge
             )
         } else {
             noteDialog.x = LayoutContract.dialogEdgeAxisPosition(
-                usableScreen.x, usableScreen.width, noteDialog.width, root.stickEdge
+                screenOrigin.x + usableScreen.x, usableScreen.width, noteDialog.width, root.stickEdge
             )
         }
     }
